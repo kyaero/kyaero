@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jay Grape Clicker</title>
+<meta name="claude:search" content="A 3D cartoon clicker game with sound, set in a sunny vineyard. Tap Jay to stuff in grapes, buy helpers, and watch his cheeks swell until he becomes a grape. An idle game in the style of Cookie Clicker.">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;color-scheme:light;--sky1:#57b7f2;--sky2:#ffe3b0;--panel:rgba(255,255,255,.76);--ink:#32183f;--edge:rgba(255,255,255,.9);--accent:#7a2a86;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--sky1:#160f33;--sky2:#6a3a78;--panel:rgba(38,24,50,.78);--ink:#f6ffe0;--edge:rgba(255,255,255,.18);--accent:#c4ea5c}}
+:root[data-theme=dark]{color-scheme:dark;--sky1:#160f33;--sky2:#6a3a78;--panel:rgba(38,24,50,.78);--ink:#f6ffe0;--edge:rgba(255,255,255,.18);--accent:#c4ea5c}
+*{box-sizing:inherit}
+html,body{height:100%;margin:0}
+body{background:var(--sky2);color:var(--ink);font:800 15px Nunito,system-ui,sans-serif;overflow:hidden}
+body::before{content:"";position:fixed;inset:0;background:linear-gradient(var(--sky1),var(--sky2) 65%);z-index:-2}
+body.rage::before{background:linear-gradient(#5a0614,#f0453a)}
+#world{position:fixed;inset:0;z-index:-1}
+main{height:100%;display:grid;gap:10px;padding:10px;grid-template:auto minmax(0,1fr) minmax(0,36%)/minmax(0,1fr)}
+@media(min-width:760px){main{grid-template:auto minmax(0,1fr)/minmax(0,1fr) 340px}#shop{grid-column:2;grid-row:1/3}}
+.card{background:var(--panel);border:2px solid var(--edge);border-radius:22px;backdrop-filter:blur(10px);box-shadow:0 8px 24px rgba(30,10,50,.25)}
+header{padding:8px 16px 12px;text-align:center}
+h1,h2,.n{font-family:'Lilita One',Impact,sans-serif;font-weight:400;margin:0}
+h1{font-size:1.2rem}h2{font-size:1.4rem;margin:2px 4px 10px}
+.n{font-size:2.8rem;line-height:1.1;color:var(--accent)}p{margin:4px 0}
+.track{height:12px;border-radius:9px;background:rgba(120,90,140,.25);overflow:hidden}
+#bar{height:100%;width:0;background:linear-gradient(90deg,#8fc02f,#d8f56a);transition:width .3s}
+#jay{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;color:var(--ink);font:inherit}
+#shop{overflow:auto;padding:12px}
+button:focus-visible{outline:3px solid var(--accent)}
+.buy{display:flex;align-items:center;gap:12px;width:100%;margin-bottom:10px;padding:10px 12px;border:2px solid var(--edge);border-radius:16px;background:var(--panel);color:var(--ink);font:inherit;text-align:left;cursor:pointer;box-shadow:0 4px 0 var(--accent)}
+.buy i{font-style:normal;font-size:28px}.buy span{flex:1}.buy b{font:400 18px 'Lilita One',sans-serif;color:var(--accent)}
+.buy:not(:disabled):active{transform:translateY(3px);box-shadow:0 1px 0 var(--accent)}
+.buy:disabled{opacity:.55;cursor:default;box-shadow:none}
+#mute,#reset{background:none;border:0;color:var(--ink);text-decoration:underline;font:inherit;cursor:pointer}
+.float{position:fixed;pointer-events:none;font:34px 'Lilita One',sans-serif;color:#fff;-webkit-text-stroke:2px #4a1a58;animation:up .8s forwards}
+@keyframes up{to{transform:translateY(-90px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.float{display:none}}
+</style>
+</head>
+<body>
+<main>
+<header class="card"><h1>Jay Grape Clicker</h1><div class="n" id="count">0</div><p id="rate"></p><div class="track"><div id="bar"></div></div><p id="stage" aria-live="polite"></p><button id="mute">Sound on</button></header>
+<button id="jay" aria-label="Feed Jay a grape"></button>
+<section id="shop" class="card"><h2>Grape shop</h2></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const icons=['👄','🤝','🎯','🚚','🍇'];
+const items=[['Bigger bite','+1 per tap',15,1,0],['Helpful friend','+1 per second',50,0,1],['Grape slingshot','+8 per second',500,0,8],['Fruit lorry','+45 per second',4000,0,45],['Personal vineyard','+260 per second',30000,0,260]];
+const stages=[[0,'Day 1: just one grape'],[25,'Day 3: “I bet I can fit six”'],[200,'Day 7: friends are concerned'],[1500,'Day 14: mmf'],[10000,'Day 30: THE GRAPENING'],[60000,'Day 60: Jay is turning green'],[250000,'Day 365: Jay is a grape, and at peace']];
+let s={g:0,total:0,own:[0,0,0,0,0]};
+try{const v=JSON.parse(localStorage.getItem('jay'));if(v&&v.own)s=v}catch(e){}
+const $=id=>document.getElementById(id),fmt=n=>Math.floor(n).toLocaleString('en-GB');
+const cost=i=>Math.ceil(items[i][2]*1.15**s.own[i]);
+const per=k=>items.reduce((a,x,i)=>a+x[k]*s.own[i],0);
+let drawn=-1;
+let R,scene,cam,head,parts={},flying=[],mx=0,my=0,pop=0;
+const G=window.THREE;
+function mat(c){return new G.MeshStandardMaterial({color:c,roughness:.55})}
+let ball,gm;
+function add3(geo,m,x,y,z,sx=1,sy=1,sz=1,to=head){const o=new G.Mesh(geo,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);to.add(o);return o}
+const orb=(m,x,y,z,sx,sy,sz,to)=>add3(ball,m,x,y,z,sx,sy,sz,to);
+function init(){
+ R=new G.WebGLRenderer({antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(600,700,false);
+ R.domElement.id='world';document.body.prepend(R.domElement);
+ scene=new G.Scene();cam=new G.PerspectiveCamera(32,6/7,.1,100);cam.position.set(0,-.1,11);
+ scene.add(new G.HemisphereLight(0xffffff,0x554466,.85));const sun=new G.DirectionalLight(0xffffff,.6);sun.position.set(3,4,5);scene.add(sun);
+ ball=new G.SphereGeometry(1,24,18);gm=mat(0xa3c54a);gm.roughness=.25;
+ scene.fog=new G.Fog(0xcfe6c0,30,75);world();fit();addEventListener('resize',fit);new ResizeObserver(fit).observe($('jay'));
+}
+let clouds=[];
+function fit(){
+ const W=innerWidth,H=innerHeight,r=$('jay').getBoundingClientRect();if(!r.width||!r.height)return;
+ R.setSize(W,H);cam.aspect=W/H;
+ const d=Math.max(7.2/r.height,6.2/r.width)*H/.5735;
+ cam.position.set(0,d*.14,d);cam.lookAt(0,-.4,0);
+ cam.setViewOffset(W,H,W/2-(r.left+r.width/2),H/2-(r.top+r.height/2),W,H);
+ scene.fog.near=d+12;scene.fog.far=d+65;
+}
+function world(){
+ const add=(g,c,x,y,z,sx=1,sy=1,sz=1,to=scene)=>add3(g,mat(c),x,y,z,sx,sy,sz,to);
+ add(new G.CircleGeometry(90,48),0x79b54a,0,-4.1,0).rotation.x=-Math.PI/2;
+ for(const [x,z,r,c] of [[-22,-38,15,0x5f9c45],[4,-48,20,0x74ab55],[26,-36,13,0x558f40],[-45,-25,14,0x6aa64c],[46,-22,15,0x6aa64c]])add(ball,c,x,-5,z,r,r*.55,r*.7);
+ const stick=new G.CylinderGeometry(.1,.14,1.4,6);
+ for(let row=0;row<5;row++)for(const side of[-1,1])for(let i=0;i<4;i++){
+  const x=side*(4.5+i*2.4),z=-3-row*4;
+  add(stick,0x6b4a2d,x,-3.4,z);add(ball,0x3f7d32,x,-2.6,z,.95,.65,.8);
+  for(let k=0;k<4;k++)orb(gm,x+(k%2)*.3-.15,-2.8-k*.16,z+.8,.17,.19,.17,scene)}
+ for(let i=0;i<60;i++){const x=((i*73)%200)/10-10,z=((i*41)%90)/10-2;if(Math.abs(x)>3)orb(mat([0xffffff,0xffd84d,0xe77fc0][i%3]),x,-4,z,.1,.1,.1,scene)}
+ for(let i=0;i<6;i++){const c=new G.Group();c.position.set(i*11-30,6+(i%3)*2,-24-(i%2)*6);scene.add(c);
+  for(let k=0;k<4;k++)add(ball,0xffffff,k*1.3-2,(k%2)*.5,0,1.5,1,1,c);clouds.push(c)}
+ add3(ball,new G.MeshBasicMaterial({color:0xffe066,fog:false}),16,13,-45,2.5,2.5,2.5,scene);
+}
+function draw(n){
+ if(!R)return;
+ if(head)scene.remove(head);
+ head=new G.Group();scene.add(head);document.body.classList.toggle('rage',n==4);
+ const p=Math.min(n,4)/4,skin=mat(n>=6?0xa3c54a:n==5?0xc6cd80:0xecb89e),hair=mat(0x2a2022),white=mat(0xffffff),metal=mat(0xaab2c0);
+ if(n>=6){orb(mat(0x8fb53c),0,0,-1.3,2.4,2.6,1.5);add3(new G.CylinderGeometry(.1,.14,.8,8),mat(0x6b4a2d),0,2.7,-1)}
+ orb(mat(0x252228),0,-2.9,-.2,2,1.3,1);add3(new G.CylinderGeometry(.55,.55,.9,20),skin,0,-1.6,0);
+ orb(skin,0,0,0,1.5,1.8,1.35);
+ if(p)for(const k of[-1,1])orb(skin,k*(.85+.45*p),-.65,.25,.6+.6*p,.55+.5*p,.8+.2*p);
+ for(const k of[-1,1])orb(skin,k*(1.5+.7*p),0,-.1,.22,.38,.2);
+ orb(hair,0,.55,-.35,1.7,1.55,1.4);
+ for(let i=0;i<44;i++){const a=i*2.4,q=Math.sqrt(i/44);orb(hair,Math.cos(a)*q*1.45,1.6-q*q*.55+(i%3)*.08,Math.sin(a)*q*1.15,.42,.38,.42)}
+ for(const k of[-1,1]){const x=k*.62;
+  orb(white,x,.28,1.18,.3,.23,.18);orb(hair,x,.27,1.35,.12,.12,.07);orb(white,x-.04,.32,1.42,.03,.03,.02);
+  add3(new G.BoxGeometry(.65,.11,.12),hair,x,.7,1.28).rotation.z=-k*.08;
+  const t=add3(new G.TorusGeometry(.48,.04,8,4),metal,x,.27,1.52,1.1,.82,1);t.rotation.z=Math.PI/4;
+  add3(new G.BoxGeometry(.06,.06,1.6),metal,k*1.3,.45,.75).rotation.y=k*.3}
+ add3(new G.BoxGeometry(.5,.06,.06),metal,0,.4,1.52);
+ orb(skin,0,-.15,1.38,.23,.34,.3);
+ const lip=mat(0xcd6e78);
+ if(!n)add3(new G.TorusGeometry(.45,.06,8,24,Math.PI),lip,0,-.6,1.25,1,.5,1).rotation.z=Math.PI;
+ else{const w=.5+.55*p,t=.25+.4*p,z=1.3+.15*p;
+  orb(mat(0x5f1e2a),0,-.92,z-.3,w,t,.4);
+  add3(new G.TorusGeometry(1,.14,10,32),lip,0,-.92,z,w,t,1);
+  const k=[0,2,6,18,36,36,50][n];
+  for(let i=0;i<k;i++){const a=i*2.4,q=Math.sqrt((i+.5)/k);orb(gm,Math.cos(a)*q*w*.82,-.92+Math.sin(a)*q*t*.75,z+(1-q)*.25,.17,.19,.17)}}
+ if(n==4||n==5)for(let i=0;i<110;i++)orb(gm,((i*137)%500)/100-2.5,-3.5+((i*53)%(n==4?100:150))/100,.5+(i%7)*.2,.24,.27,.24);
+}
+function frame(t){
+ requestAnimationFrame(frame);if(!R||!head)return;
+ head.rotation.y+=(mx*.6+Math.sin(t/1400)*.2-head.rotation.y)*.08;head.rotation.x+=(my*.25-head.rotation.x)*.08;
+ pop*=.85;head.scale.setScalar(1+pop*.08);
+ flying=flying.filter(f=>{f.t+=.07;const k=f.t;f.o.position.set(f.x*(1-k),-3+2.1*k+Math.sin(Math.PI*k)*1.2,4-2.5*k);if(k<1)return true;scene.remove(f.o);pop=1;return false});
+ for(const c of clouds){c.position.x+=.01;if(c.position.x>36)c.position.x=-36}
+ R.render(scene,cam);
+}
+function feed(){if(!R||flying.length>20)return;const x=Math.random()*5-2.5;flying.push({o:orb(gm,x,-3,4,.22,.25,.22,scene),x,t:0})}
+addEventListener('pointermove',e=>{mx=e.clientX/innerWidth*2-1;my=e.clientY/innerHeight*2-1});
+let ac,muted=false;
+function tone(f0,f1,d,type='sine',vol=.2,at=0){
+ if(muted)return;
+ try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();
+  const t=ac.currentTime+at,o=ac.createOscillator(),g=ac.createGain();o.type=type;
+  o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+d);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}
+}
+const sfx={tap(){const f=250+Math.random()*120;tone(f,f*3,.1)},buy(){tone(660,660,.12,'triangle');tone(990,990,.2,'triangle',.2,.09)},
+ stage(n){[523,659,784,1047].forEach((f,i)=>tone(f,f,.3,'square',.08,i*.12));if(n==4)tone(90,40,1.2,'sawtooth',.2,.5)}};
+try{init();requestAnimationFrame(frame)}catch(e){R=null;$('jay').textContent='Tap to feed Jay (3D could not load)'}
+items.forEach((x,i)=>{const b=document.createElement('button');b.className='buy';b.id='b'+i;
+ b.onclick=()=>{const c=cost(i);if(s.g>=c){s.g-=c;s.own[i]++;sfx.buy();update()}};$('shop').appendChild(b)});
+const reset=document.createElement('button');reset.id='reset';reset.textContent='Start over';$('shop').appendChild(reset);
+reset.onclick=()=>{if(reset.textContent=='Start over'){reset.textContent='Tap again to erase your grapes';setTimeout(()=>reset.textContent='Start over',3000);return}
+ s={g:0,total:0,own:[0,0,0,0,0]};reset.textContent='Start over';update()};
+function update(){
+ $('count').textContent=fmt(s.g);
+ $('rate').textContent=`${1+per(3)} per tap, ${per(4)} per second`;
+ let n=0;stages.forEach((x,i)=>{if(s.total>=x[0])n=i});
+ const next=stages[n+1];
+ $('stage').textContent=stages[n][1]+(next?` (next in ${fmt(next[0]-s.total)})`:'');
+ $('bar').style.width=(next?(s.total-stages[n][0])/(next[0]-stages[n][0])*100:100)+'%';
+ if(n!==drawn){if(drawn>=0&&n>drawn)sfx.stage(n);drawn=n;draw(n)}
+ items.forEach((x,i)=>{const b=$('b'+i),c=cost(i),txt=`<i aria-hidden="true">${icons[i]}</i><span>${x[0]} ×${s.own[i]}<br><small>${x[1]}</small></span><b>${fmt(c)}</b>`;
+  if(b.dataset.t!==txt){b.dataset.t=txt;b.innerHTML=txt}b.disabled=s.g<c});
+}
+function add(n){s.g+=n;s.total+=n;update()}
+$('jay').onclick=e=>{const n=1+per(3);sfx.tap();feed();add(n);
+ const r=$('jay').getBoundingClientRect(),f=document.createElement('div');f.className='float';f.textContent='+'+n;
+ f.style.left=(e.clientX||r.left+r.width/2)+'px';f.style.top=(e.clientY||r.top+r.height/2)+'px';document.body.appendChild(f);setTimeout(()=>f.remove(),800)};
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'Sound off':'Sound on'};
+let last=Date.now();
+setInterval(()=>{const t=Date.now(),d=(t-last)/1000;last=t;add(per(4)*d);try{localStorage.setItem('jay',JSON.stringify(s))}catch(e){}},200);
+update();
+</script>
+</body>
+</html>
